@@ -801,7 +801,7 @@ function dlcTag(a){
   var on = !state.config || state.config.dumpDlc !== 0;
   return '<span class="tag pkg"' + (on ? "" : ' style="opacity:.5;text-decoration:line-through"') + ' title="' + esc(a.dlc.join(", ")) +
          (on ? ' - dumped along, each as a folder of its own' : ' - not dumped: DLC are switched off under Settings') +
-         (more > 0 ? ". " + more + " more installed unlock what is in the game already - they are not mounted and stay on this console" : "") +
+         (more > 0 ? ". " + more + " more installed probably unlock what is in the game already - they are not mounted and stay on this console" : "") +
          '">+' + n + ' DLC</span>';
 }
 /* The DLC installed for a title, mounted or not. Most only unlock what the
@@ -812,8 +812,16 @@ function addcontTag(t){
   if(!ac.length) return "";
   var list = ac.map(function(x){ return x.label + " (" + bytes(x.bytes) + ")"; }).join(", ");
   return '<span class="tag pkg" title="' + esc(ac.length + " DLC installed: " + list + ". Those with content of their own are mounted " +
-         "while the game runs and dumped with it. The others unlock what is in the game already; they stay installed on this console " +
+         "while the game runs, some only past the title screen, and dumped with it. The others unlock what is in the game already; they stay installed on this console " +
          "and keep working for a dump started here.") + '">' + ac.length + ' DLC</span>';
+}
+/* How many DLC a running title has installed while none of them is mounted.
+   Some games only mount theirs past the title screen (seen with Resident Evil
+   Revelations 2, #10), and a dump takes along what is mounted. */
+function dlcNotMounted(a){
+  if(a.dlc && a.dlc.length) return 0;
+  var known = libraryEntry(a.titleId);
+  return known && known.addcont ? known.addcont.length : 0;
 }
 /* What the Dumps library has of a title: a finished dump somewhere, or only an
    unfinished one. A DLC folder is the DLC's, not the game's. */
@@ -890,8 +898,8 @@ function renderApps(){
           (installing(a) ? "still installing - not ready to dump" : partial(a) ? "ready to dump - " + (a.chunks && a.chunks[1] < a.chunks[0] ? a.chunks[1] + " of " + a.chunks[0] + " chunks, all this console wants" : a.installed + " % of the package is here, the rest never arrived") : state.apps.length > 1 ? "tap to select" : "ready to dump") + '</span>' +
         (a.dlc && a.dlc.length ? '<button class="mini" type="button" data-dlconly="' + esc(a.dir) + '" title="Dump only the ' + a.dlc.length +
           ' DLC mounted with this game, next to its dump - the game itself is not copied again" style="margin-right:6px">Dump DLC</button>'
-          /* DLC installed, none mounted: some games only mount them past the title screen, so say that instead of hiding the button */
-          : known && known.addcont && known.addcont.length ? '<button class="mini" type="button" data-nodlc="' + known.addcont.length +
+          /* none mounted: say what to do about it instead of hiding the button */
+          : dlcNotMounted(a) ? '<button class="mini" type="button" data-nodlc="' + dlcNotMounted(a) +
           '" style="margin-right:6px;opacity:.5">Dump DLC</button>' : "") +
         (known && state.canLaunch ? '<button class="mini" type="button" data-queue="' + esc(a.titleId) + '"></button>' : "") +
       '</div>' + (state.dlcPick === a.dir ? dlcPickPanel(a, known) : "") + '</div>';
@@ -934,7 +942,7 @@ function renderApps(){
       e.stopPropagation();
       var n = Number(el.getAttribute("data-nodlc"));
       toast("None of the " + n + " DLC is mounted. Go past the title screen or load a save first. " +
-            "If this button stays grey, they only unlock what is in the game already.", "bad");
+            "If this button stays grey, they probably only unlock what is in the game already.", "bad");
     });
   });
   Array.prototype.forEach.call(box.querySelectorAll(".dlc-pick"), function(p){
@@ -1134,6 +1142,7 @@ function loadLibrary(){
     state.library = d.titles || [];
     state.canLaunch = d.canLaunch !== false;
     renderLibrary(); renderApps();
+    if(state.apps.length) updateAction();    /* its line counts the DLC installed */
   }).catch(function(e){
     state.library = [];
     $("library").innerHTML = '<div class="empty-state"><strong>Could not read the library</strong>' + esc(e.message) + '</div>';
@@ -1986,6 +1995,9 @@ function updateAction(){
 
     if(size && drive && drive.freeBytes && size > drive.freeBytes)
       text += '<span style="color:var(--red)"> · needs ' + bytes(size - drive.freeBytes) + " more than the drive has free</span>";
+    /* a resume only decrypts, it takes no DLC along */
+    if(!resumable(app) && dlcNotMounted(app) && (!state.config || state.config.dumpDlc !== 0))
+      text += '<span style="color:var(--amber)"> · none of its ' + dlcNotMounted(app) + " DLC is mounted - go past the title screen first, or the dump may lack them</span>";
 
     sum.innerHTML = text;
   }
